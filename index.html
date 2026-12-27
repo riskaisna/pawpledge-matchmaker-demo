@@ -1,0 +1,113 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PawPledge Matchmaker — AI Fur Good</title>
+<style>body{font-family:system-ui,sans-serif;max-width:880px;margin:2rem auto;padding:0 1rem;background:#fff8f0;color:#263238}h1{color:#e65100}.card{background:#fff;border-radius:16px;padding:1.2rem;box-shadow:0 2px 12px #0002;margin:1rem 0}label{display:block;margin:.6rem 0}input,select{width:100%;padding:.55rem;border:1px solid #ccc;border-radius:8px}button{background:#e65100;color:#fff;border:0;padding:.8rem 1.4rem;border-radius:999px;font-size:1rem;cursor:pointer}.tiers button{background:#fff;color:#e65100;border:2px solid #e65100;margin:.25rem}.big{font-size:2rem;font-weight:700;color:#e65100}.muted{color:#666;font-size:.9rem}.hp{display:none}</style></head>
+<body><h1>🐾 PawPledge Matchmaker</h1>
+<p>AI that turns a pet-lover moment into steady shelter funding. Our model predicts donation likelihood for each visitor–pet pairing, personalises the ask amount, and routes sponsor matching to the need it funds best — running entirely in your browser, so inference costs ~RM0.</p>
+<div class="card"><h2>Meet three pets who need you</h2>
+<div class="tiers">
+<button onclick="preset(0,8,1,650,0.85,1,0,4)">🐱 Mimi — medical care</button>
+<button onclick="preset(1,36,2,900,0.7,1,1,7)">🐶 Bruno — emergency rescue</button>
+<button onclick="preset(0,60,0,420,0.6,0,0,2)">🐱 Senior cat — routine care</button>
+</div><p class="muted">Example profiles for judging. Pick one, or describe your own moment below — the model scores it instantly in your browser.</p></div>
+<div class="card"><h2>1 · Tell us about this moment</h2>
+<label>Pet <select id="species"><option value="0">Cat</option><option value="1">Dog</option></select></label>
+<label>Pet age (months) <input id="age" type="number" value="8" min="1" max="240"></label>
+<label>Need <select id="urgency"><option value="0">Routine food &amp; care</option><option value="1">Medical treatment</option><option value="2">Emergency rescue</option></select></label>
+<label>Story length (characters) <input id="story" type="number" value="650" min="40" max="2000"></label>
+<label>Photo quality score (0–1) <input id="photo" type="number" step="0.05" value="0.85" min="0" max="1"></label>
+<label><input id="video" type="checkbox" checked style="width:auto"> Profile has video</label>
+<label><input id="returning" type="checkbox" style="width:auto"> Returning supporter</label>
+<label>Profile views this week <input id="views" type="number" value="4" min="0" max="50"></label>
+<label><input id="match" type="checkbox" checked style="width:auto"> Sponsor match active (donations doubled)</label>
+<label><input id="monthly" type="checkbox" style="width:auto"> Make it monthly — steady funding shelters can plan on</label>
+<input class="hp" id="website" tabindex="-1" autocomplete="off">
+<button onclick="score()">Match my pledge</button></div>
+<div class="card" id="out" hidden><h2>2 · Your personalised pledge</h2>
+<p>Predicted donation likelihood: <span class="big" id="prob"></span></p>
+<div style="background:#ffe0b2;border-radius:999px;height:14px"><div id="bar" style="background:#e65100;height:14px;border-radius:999px;width:0%"></div></div>
+<p id="why"></p><div class="tiers" id="tiers"></div>
+<p class="muted">Suggested amounts come from donor-amount quantiles in our validation data. Checkout below is simulated for judging — no real charge.</p>
+<button onclick="checkout()">Simulate donation</button> <span id="receipt"></span></div>
+<div class="card"><h2>Impact calculator (modelled, honest)</h2>
+<label>Monthly visitors <input id="visitors" type="range" min="100" max="100000" step="100" value="5000" oninput="impact()"></label>
+<p id="impactOut"></p>
+<p class="muted">Modelled from validation data: 17.1% session donation rate is synthetic, so we show a conservative 1–3% real-world band. Running cost: static hosting + client-side inference ≈ RM0–2 per 1,000 active users/month.</p></div>
+<div class="card"><h2>How the money flows</h2><p>Donor → payment provider (sandbox in this demo) → PetFinder.my / shelter / rescuer account, earmarked to the matched need (food, vaccine, vet care). Sponsor match is released only against a verified donation, with honeypot + rate-limit anti-bot checks before checkout.</p>
+<p class="muted">Model: L2 logistic regression, 17 features, client-side inference. Validation: locked stratified 5-fold, OOF AUC 0.745 vs 0.500 base-rate and 0.698 heuristic baselines (documented synthetic donor sessions, seed 42 — see notebook). Hosting: static page; estimated cost per 1,000 active users ≈ RM0–2 vs expected funds raised modelled in the writeup.</p></div>
+<script>
+let M={
+  "features": [
+    "species",
+    "log_age",
+    "urgency",
+    "urgency2",
+    "story_len_k",
+    "photo_quality",
+    "has_video",
+    "returning",
+    "views_7d",
+    "sponsor_match",
+    "log_ask",
+    "weekend",
+    "hour_sin",
+    "hour_cos",
+    "urgency_x_match",
+    "photo_x_video",
+    "returning_x_views"
+  ],
+  "coef": {
+    "species": 0.2959421892711091,
+    "log_age": -0.1478843415221266,
+    "urgency": 0.5802626020479758,
+    "urgency2": 0.07244843568387044,
+    "story_len_k": 0.5869058769329658,
+    "photo_quality": 1.1863766151046415,
+    "has_video": 0.21385718078738666,
+    "returning": 0.7902975102324175,
+    "views_7d": 0.08689857185195247,
+    "sponsor_match": 0.8055339156175657,
+    "log_ask": -0.2846386125892739,
+    "weekend": 0.20555927251307807,
+    "hour_sin": 0.28541947621769553,
+    "hour_cos": 0.06254916001188732,
+    "urgency_x_match": 0.3197580241901899,
+    "photo_x_video": 0.3231730816185692,
+    "returning_x_views": -0.007973567460667793
+  },
+  "intercept": -3.2372246563549636,
+  "ensemble_heuristic_weight": 0.0,
+  "ask_tiers_rm": {
+    "p25": 6.379079837100431,
+    "p50": 10.803328864818614,
+    "p75": 21.149365088148883,
+    "p90": 37.80343016372863
+  },
+  "synthetic": true,
+  "seed": 42
+},chosen=10,clicks=[];
+function feats(){const now=new Date(),h=now.getHours(),age=+ageEl.value,urg=+urgencyEl.value;
+ return {species:+speciesEl.value,log_age:Math.log1p(age),urgency:urg,urgency2:urg==2?1:0,story_len_k:+storyEl.value/1000,photo_quality:+photoEl.value,has_video:videoEl.checked?1:0,returning:returningEl.checked?1:0,views_7d:+viewsEl.value,sponsor_match:matchEl.checked?1:0,log_ask:Math.log(chosen),weekend:[0,6].includes(now.getDay())?1:0,hour_sin:Math.sin(2*Math.PI*h/24),hour_cos:Math.cos(2*Math.PI*h/24),urgency_x_match:urg*(matchEl.checked?1:0),photo_x_video:+photoEl.value*(videoEl.checked?1:0),returning_x_views:(returningEl.checked?1:0)*+viewsEl.value};}
+const speciesEl=document.getElementById('species'),ageEl=document.getElementById('age'),urgencyEl=document.getElementById('urgency'),storyEl=document.getElementById('story'),photoEl=document.getElementById('photo'),videoEl=document.getElementById('video'),returningEl=document.getElementById('views')&&document.getElementById('returning'),viewsEl=document.getElementById('views'),matchEl=document.getElementById('match');
+function score(){if(document.getElementById('website').value)return; if(!M){alert('Model loading…');return}
+ const f=feats();let z=M.intercept;const contrib=[];
+ for(const k in M.coef){z+=M.coef[k]*f[k];contrib.push([k,M.coef[k]*f[k]])}
+ const p=1/(1+Math.exp(-z));
+ document.getElementById('out').hidden=false;
+ document.getElementById('prob').textContent=(p*100).toFixed(1)+'%';document.getElementById('bar').style.width=(p*100)+'%';
+ contrib.sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+ document.getElementById('why').textContent='Top drivers: '+contrib.slice(0,3).map(c=>c[0].replaceAll('_',' ')).join(', ')+'.';
+ const t=M.ask_tiers_rm,mult=p>0.3?1.5:p>0.15?1:0.7;
+ const amounts=[t.p25,t.p50,t.p75].map(v=>Math.max(3,Math.round(v*mult)));
+ document.getElementById('tiers').innerHTML=amounts.map((a,i)=>`<button onclick="chosen=${a};score()">RM${a}${matchEl.checked?' → RM'+a*2+' matched':''}</button>`).join('');
+ chosen=amounts[1];}
+function checkout(){const now=Date.now();clicks=clicks.filter(t=>now-t<60000);
+ if(clicks.length>=5){document.getElementById('receipt').textContent='Rate limit: please wait a minute (anti-bot).';return}
+ clicks.push(now);
+ document.getElementById('receipt').textContent=`✅ Simulated RM${chosen} pledge recorded${document.getElementById('monthly').checked?' monthly (12× = RM'+chosen*12+'/year steady funding)':''}${matchEl.checked?`, sponsor match adds RM${chosen}`:''}. Thank you!`;}
+
+function preset(sp,age,urg,story,photo,vid,ret,views){speciesEl.value=sp;ageEl.value=age;urgencyEl.value=urg;storyEl.value=story;photoEl.value=photo;videoEl.checked=!!vid;returningEl.checked=!!ret;viewsEl.value=views;score();document.getElementById('out').scrollIntoView({behavior:'smooth'});}
+function impact(){const v=+document.getElementById('visitors').value,med=M?M.ask_tiers_rm.p50:11;
+ const lo=v*0.01*med,hi=v*0.03*med,cost=Math.max(0,v/1000*2);
+ document.getElementById('impactOut').innerHTML=`<b>${v.toLocaleString()}</b> visitors/month → modelled <b>RM${Math.round(lo).toLocaleString()}–RM${Math.round(hi).toLocaleString()}/month</b> raised (×2 with sponsor match) vs ≈ RM${cost.toFixed(0)} running cost.`;}
+impact();
+</script></body></html>
